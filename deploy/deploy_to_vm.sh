@@ -40,6 +40,9 @@ mkdir -p "${STAGE_DIR}/app" "${STAGE_DIR}/route"
 cp "${REPO_ROOT}/index.html" "${STAGE_DIR}/app/"
 rsync -a "${REPO_ROOT}/styles/" "${STAGE_DIR}/app/styles/"
 rsync -a "${REPO_ROOT}/src/" "${STAGE_DIR}/app/src/"
+if [[ -d "${REPO_ROOT}/assets" ]]; then
+  rsync -a "${REPO_ROOT}/assets/" "${STAGE_DIR}/app/assets/"
+fi
 cp "${SCRIPT_DIR}/countlab.caddy" "${STAGE_DIR}/route/countlab.caddy"
 
 tar -C "${STAGE_DIR}" -czf "${TARBALL}" .
