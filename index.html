@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CountLab — Educational Card Counting & Probability Trainer</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23059669'/><text x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-size='38' fill='white'>♠</text></svg>" />
+  <link rel="stylesheet" href="./styles/app.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Navigation -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">♠</span>
+          <div class="brand-text">
+            <span class="brand-name">CountLab</span>
+            <span class="brand-tag">Probability &amp; Counting Lab</span>
+          </div>
+        </div>
+
+        <nav class="segmented-control" aria-label="Game Module">
+          <button id="nav-game-blackjack" class="seg-btn active" data-game="blackjack">
+            <span class="seg-icon">🂡</span> Blackjack
+          </button>
+          <button id="nav-game-poker" class="seg-btn" data-game="poker">
+            <span class="seg-icon">♦</span> Hold'em Poker
+          </button>
+        </nav>
+
+        <nav class="segmented-control mode-switch" aria-label="App Mode">
+          <button id="nav-mode-live" class="seg-btn active" data-mode="live">Live Companion</button>
+          <button id="nav-mode-drill" class="seg-btn" data-mode="drill">Practice Drills</button>
+        </nav>
+      </div>
+
+      <div class="topbar-right">
+        <button id="btn-four-color" class="icon-pill" title="Toggle 4-color deck for Hold'em">
+          <span class="dot-s">♠</span><span class="dot-h">♥</span><span class="dot-d">♦</span><span class="dot-c">♣</span>
+          <span class="pill-label">4-Color</span>
+        </button>
+        <button id="btn-shortcuts" class="icon-pill" title="Keyboard shortcuts">
+          <span>⌨</span>
+          <span class="pill-label">Keys</span>
+        </button>
+        <button id="btn-theme" class="icon-pill" title="Toggle light/dark theme">
+          <span id="theme-icon">☀</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Educational Notice Banner -->
+    <div id="disclaimer-bar" class="disclaimer-bar">
+      <div class="disclaimer-inner">
+        <span class="badge-edu">Educational Tool</span>
+        <span>Designed for learning probability, combinatorics, and mental counting in home games or self-study. Electronic devices are prohibited at casino tables, and real-money online poker rooms prohibit real-time assistance (RTA).</span>
+      </div>
+      <button id="btn-dismiss-disclaimer" class="btn-ghost-xs" aria-label="Dismiss notice">✕</button>
+    </div>
+
+    <!-- Main Workspace -->
+    <main id="workspace" class="workspace" aria-live="polite"></main>
+
+    <!-- Collapsible "Show the Math" Drawer -->
+    <section id="math-drawer" class="math-drawer collapsed" aria-label="Show the Math Formula Breakdown">
+      <button id="btn-toggle-math" class="math-drawer-header" aria-expanded="false">
+        <span class="math-drawer-title">
+          <span class="math-fx">ƒ(x)</span>
+          <span>Show the Math — Live Formula Breakdown</span>
+        </span>
+        <span id="math-drawer-summary" class="math-drawer-summary">Click to inspect live equations</span>
+        <span id="math-drawer-chevron" class="chevron">▲</span>
+      </button>
+      <div id="math-drawer-body" class="math-drawer-body"></div>
+    </section>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <div id="modal-shortcuts" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="shortcuts-title">Keyboard Shortcuts</h2>
+          <button id="btn-close-shortcuts" class="btn-ghost-xs" aria-label="Close">✕</button>
+        </div>
+        <div class="modal-body shortcuts-grid">
+          <div>
+            <h3>Blackjack Companion</h3>
+            <ul class="shortcut-list">
+              <li><kbd>2</kbd>–<kbd>9</kbd> <span>Log card rank 2 through 9</span></li>
+              <li><kbd>0</kbd> / <kbd>T</kbd> <span>Log 10</span></li>
+              <li><kbd>J</kbd> <kbd>Q</kbd> <kbd>K</kbd> <kbd>A</kbd> <span>Log face card or Ace</span></li>
+              <li><kbd>Tab</kbd> <span>Cycle target (Dealer → Hand → Table)</span></li>
+              <li><kbd>N</kbd> <span>Next Hand (keeps shoe count)</span></li>
+              <li><kbd>Backspace</kbd> / <kbd>Z</kbd> <span>Undo last card</span></li>
+              <li><kbd>Shift+R</kbd> <span>Reset / New Shoe</span></li>
+            </ul>
+          </div>
+          <div>
+            <h3>Hold'em Companion</h3>
+            <ul class="shortcut-list">
+              <li><kbd>A</kbd><kbd>s</kbd>, <kbd>K</kbd><kbd>h</kbd>, <kbd>T</kbd><kbd>d</kbd>, <kbd>7</kbd><kbd>c</kbd> <span>Two-key card entry (Rank + Suit)</span></li>
+              <li><kbd>Tab</kbd> <span>Cycle active slot (Hero → Board → Dead)</span></li>
+              <li><kbd>Backspace</kbd> <span>Remove last added card</span></li>
+              <li><kbd>Shift+R</kbd> <span>Clear hand / New Hand</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
+

@@ -1,0 +1,11 @@
+# Caddy route drop-in for CountLab (https://closeuplab.com/cards/)
+# Installed independently to /etc/caddy/routes.d/countlab.caddy
+# Does not touch /var/www/closeuplab or any other app under /var/www/apps/.
+
+redir /cards /cards/ permanent
+
+handle_path /cards/* {
+    root * /var/www/apps/countlab
+    file_server
+}
+

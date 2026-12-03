@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CountLab Engine Unit Tests</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background: #0f172a; color: #e2e8f0; padding: 24px; }
+    .pass { color: #34d399; }
+    .fail { color: #fb7185; font-weight: bold; }
+    h1 { margin-top: 0; }
+    pre { background: #1e293b; padding: 14px; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>CountLab Math Engine Test Suite</h1>
+  <div id="summary">Running...</div>
+  <pre id="log"></pre>
+
+  <script type="module">
+    import { FULL_DECK, RANKS } from '../src/engine/cards.js';
+    import { COUNTING_SYSTEMS, computeBlackjackState } from '../src/engine/blackjack.js';
+    import { evaluateBlackjackHand, computeBlackjackAdvice } from '../src/engine/blackjackAdvisor.js';
+    import { evaluateHand } from '../src/engine/handEvaluator.js';
+    import { computeDeduplicatedOuts, computeDrawProbabilities, computeBlockerInsights, computePotOdds } from '../src/engine/poker.js';
+    import { runEquitySimulation } from '../src/engine/equity.js';
+    import { store } from '../src/state/store.js';
+    import { renderBlackjackView, getBlackjackMathCards } from '../src/ui/blackjackView.js';
+    import { renderPokerView, getPokerMathCards } from '../src/ui/pokerView.js';
+    import { renderDrillsView, cleanupDrillTimers } from '../src/ui/drillsView.js';
+
+    const results = [];
+    function assert(condition, name, detail = '') {
+      results.push({ ok: Boolean(condition), name, detail });
+    }
+    function assertClose(actual, expected, tol, name) {
+      const ok = Math.abs(actual - expected) <= tol;
+      results.push({ ok, name, detail: `got ${actual}, expected ${expected}` });
+    }
+
+    // 1. Standard deck sanity
+    assert(FULL_DECK.length === 52 && new Set(FULL_DECK).size === 52, 'Standard deck has 52 unique cards');
+
+    // 2. Balanced counting systems must sum to 0 across a full 1-deck and 6-deck shoe
+    const full1DeckRanks = [];
+    for (const r of RANKS) for (let i = 0; i < 4; i++) full1DeckRanks.push(r);
+
+    for (const sysId of ['hilo', 'hiopt1', 'omega2']) {
+      const st = computeBlackjackState({ decks: 1, systemId: sysId, history: full1DeckRanks });
+      assert(st.runningCount === 0, `Balanced system ${sysId} sums to 0 over full 52-card deck`, `RC=${st.runningCount}`);
+      assert(st.cardsRemaining === 0, `${sysId} reports 0 remaining cards at end of deck`);
+    }
+
+    // 3. Unbalanced KO system: 6-deck IRC = -20, full shoe ends at +4
+    const full6DeckRanks = [];
+    for (let d = 0; d < 6; d++) full6DeckRanks.push(...full1DeckRanks);
+    const koStart = computeBlackjackState({ decks: 6, systemId: 'ko', history: [] });
+    const koEnd = computeBlackjackState({ decks: 6, systemId: 'ko', history: full6DeckRanks });
+    assert(koStart.runningCount === -20, 'KO 6-deck IRC starts at -20', `got ${koStart.runningCount}`);
+    assert(koEnd.runningCount === 4, 'KO 6-deck ends at pivot +4', `got ${koEnd.runningCount}`);
+
+    // 4. Hi-Lo True Count & Insurance threshold
+    const lowCards = Array(20).fill('5'); // 20 fives removed from 6-deck (wait max 24 fives in 6 decks!)
+    const bjHot = computeBlackjackState({ decks: 6, systemId: 'hilo', history: lowCards, estimationMode: 'exact' });
+    assert(bjHot.runningCount === 20, 'Hi-Lo RC after 20 fives is +20');
+    assertClose(bjHot.trueCount, 20 / ((312 - 20) / 52), 1e-6, 'Hi-Lo Exact True Count matches RC / (rem/52)');
+    assert(bjHot.insuranceProfitable === false, '20 fives removed out of 312 leaves 96/292 = 32.88% tens (< 33.33%)');
+
+    const moreLow = [...lowCards, '2', '3', '4', '6', '2', '3']; // 26 low cards removed -> 96/286 = 33.57% > 33.33%
+    const bjIns = computeBlackjackState({ decks: 6, systemId: 'hilo', history: moreLow });
+    assert(bjIns.insuranceProfitable === true, 'Insurance flips +EV once remaining 10-density exceeds 33.33%');
+
+    // 5. Hand evaluator ranking order & wheel straight
+    const rf = evaluateHand(['As', 'Ks', 'Qs', 'Js', 'Ts', '2c', '3d']);
+    const sfWheel = evaluateHand(['5h', '4h', '3h', '2h', 'Ah', 'Kc', 'Qd']);
+    const quads = evaluateHand(['9s', '9h', '9d', '9c', 'As', '2d', '3c']);
+    const fh = evaluateHand(['Ks', 'Kh', 'Kd', '4c', '4s', 'Ah', '2d']);
+    const fl = evaluateHand(['Ad', 'Jd', '9d', '5d', '2d', 'Kc', 'Qs']);
+    const stWheel = evaluateHand(['As', '2c', '3d', '4h', '5s', 'Kc', 'Qd']);
+    const trips = evaluateHand(['7s', '7h', '7d', 'Ac', 'Ks', '2d', '3c']);
+    const twoPair = evaluateHand(['Qs', 'Qh', '8d', '8c', 'As', '2d', '3c']);
+    const onePair = evaluateHand(['Js', 'Jh', 'Ad', 'Kc', '9s', '2d', '3c']);
+    const highCard = evaluateHand(['As', 'Kh', 'Qd', 'Jc', '9s', '2d', '3c']);
+
+    assert(rf.category === 8 && rf.categoryName === 'Royal Flush', 'Evaluates Royal Flush');
+    assert(sfWheel.category === 8 && rf.score > sfWheel.score, 'Royal Flush beats 5-high Straight Flush (Wheel)');
+    assert(
+      rf.score > sfWheel.score &&
+      sfWheel.score > quads.score &&
+      quads.score > fh.score &&
+      fh.score > fl.score &&
+      fl.score > stWheel.score &&
+      stWheel.score > trips.score &&
+      trips.score > twoPair.score &&
+      twoPair.score > onePair.score &&
+      onePair.score > highCard.score,
+      'Strict monotonic ordering across all 9 hand categories'
+    );
+    assert(stWheel.category === 4, 'Evaluates A-2-3-4-5 Wheel Straight');
+
+    // 6. Strictly deduplicated Combo Draw Outs (Th 9h on 8h 7h 2c)
+    // Flush draw (9 hearts: Ah, Kh, Qh, Jh, 6h, 5h, 4h, 3h, 2h)
+    // Straight draw (non-heart J's: 3, non-heart 6's: 3) -> Jh & 6h are Straight Flushes (combo outs!)
+    // Plus pairs (3 remaining Tens, 3 remaining Nines -> 6 pair outs)
+    // Total deduplicated improving cards = 9 + 6 + 6 = 21 (and flush+straight = 15, NOT 17!)
+    const combo = computeDeduplicatedOuts(['Th', '9h'], ['8h', '7h', '2c'], []);
+    const sfAndFlushAndStraight = combo.outCards.filter((o) => o.newCategory >= 4);
+    assert(sfAndFlushAndStraight.length === 15, 'Combo draw (Th 9h on 8h 7h 2c) has exactly 15 deduplicated Straight/Flush/SF outs', `got ${sfAndFlushAndStraight.length}`);
+    assert(combo.comboOuts.length === 2, 'Detects exactly 2 Straight-Flush combo outs (Jh, 6h)', `got ${combo.comboOuts.join(',')}`);
+
+    // Dead card reduces unseen count and removes dead out
+    const withDead = computeDeduplicatedOuts(['Th', '9h'], ['8h', '7h', '2c'], ['Jh']);
+    assert(withDead.unseenCount === 46, '1 dead card reduces Flop unseen count from 47 to 46');
+    assert(withDead.comboOuts.length === 1, 'Dead Jh removes 1 combo out');
+
+    // 7. Exact Flop-to-River combinatorics vs Rule of 4 (9 outs, 47 unseen -> 34.97%)
+    const p9 = computeDrawProbabilities(9, 47, 'flop');
+    assertClose(p9.nextCardPct, (9 / 47) * 100, 1e-4, 'Exact 9-out Flop->Turn probability = 19.15%');
+    assertClose(p9.byRiverPct, (1 - (38 / 47) * (37 / 46)) * 100, 1e-4, 'Exact 9-out Flop->River probability = 34.97%');
+    assertClose(p9.ruleOf4Pct, 36, 1e-6, 'Rule of 4 for 9 outs = 36%');
+
+    // 8. Blocker combos & Pot odds
+    const blk = computeBlockerInsights(['As', 'Kd'], ['Qs', '7s', '3s'], []);
+    assert(blk.some((b) => b.title.includes('Nut Flush Blocker') && b.remaining === 0), 'Detects A♠ Nut Flush Blocker (0 remaining)');
+    const po = computePotOdds(100, 50);
+    assertClose(po.requiredEquityPct, 33.3333, 1e-3, 'Pot $100, Call $50 requires 33.33% equity');
+
+    // 9. Range Equity engine test (Combo draw Th 9h on 8h 7h 2c vs random hand + Exact River)
+    const eqRes = runEquitySimulation({
+      hero: ['Th', '9h'],
+      board: ['8h', '7h', '2c'],
+      dead: ['Qs'],
+      rangeId: 'random',
+      trials: 2000,
+    });
+    assert(eqRes.ready === true && eqRes.trials === 2000, 'Monte Carlo equity engine runs 2000 trials cleanly', `trials=${eqRes.trials}`);
+    assert(eqRes.equityPct > 55 && eqRes.equityPct < 82, 'Combo draw Th9h on 8h7h2c has ~65-75% equity vs random hand', `equity=${eqRes.equityPct.toFixed(1)}%`);
+
+    const riverNuts = runEquitySimulation({
+      hero: ['As', 'Ks'],
+      board: ['Qs', 'Js', 'Ts', '2c', '3d'],
+      dead: [],
+      rangeId: 'random',
+    });
+    assert(riverNuts.exact === true && riverNuts.equityPct === 100, 'Exact River enumeration gives 100% equity for Royal Flush', `equity=${riverNuts.equityPct}%`);
+
+    // 10. Blackjack Hit/Stand Advisor tests (Basic Strategy, True Count Deviation, Soft/Pair, Bust Math)
+    const freshShoe = computeBlackjackState({ decks: 6, systemId: 'hilo', history: [] });
+    const h16v10Basic = computeBlackjackAdvice({
+      playerCards: ['T', '6'],
+      dealerUpcard: 'T',
+      bjState: freshShoe,
+      rules: { s17: true, das: true, surrender: false },
+    });
+    assert(h16v10Basic.action === 'HIT' && !h16v10Basic.isDeviation, 'Hard 16 vs 10 at TC 0 recommends HIT (Basic Strategy)', `got ${h16v10Basic.action}`);
+    // Hard 16 busts on 6,7,8,9,T,J,Q,K (8 ranks × 24 = 192 / 312 = 61.54%)
+    assertClose(h16v10Basic.hitOutcomes.bustPct, (192 / 312) * 100, 1e-4, 'Exact Bust % on Hard 16 in fresh 6-deck shoe is 61.54%');
+
+    const hotShoe = computeBlackjackState({ decks: 6, systemId: 'hilo', history: ['2', '3', '4', '5', '6'] });
+    const h16v10Dev = computeBlackjackAdvice({
+      playerCards: ['T', '6'],
+      dealerUpcard: 'T',
+      bjState: hotShoe,
+      rules: { s17: true, das: true, surrender: false },
+    });
+    assert(h16v10Dev.action === 'STAND' && h16v10Dev.isDeviation === true, 'Hard 16 vs 10 at positive TC deviates to STAND', `got ${h16v10Dev.action}`);
+
+    const soft18v6 = computeBlackjackAdvice({
+      playerCards: ['A', '7'],
+      dealerUpcard: '6',
+      bjState: freshShoe,
+      rules: { s17: true, das: true, surrender: false },
+    });
+    assert(soft18v6.action === 'DOUBLE DOWN' && soft18v6.hitOutcomes.bustPct === 0, 'Soft 18 vs 6 recommends DOUBLE DOWN with 0% bust risk', `got ${soft18v6.action}`);
+
+    const soft18ThreeCard = computeBlackjackAdvice({
+      playerCards: ['A', '4', '3'],
+      dealerUpcard: '6',
+      bjState: freshShoe,
+      rules: { s17: true, das: true, surrender: false },
+    });
+    assert(soft18ThreeCard.action === 'STAND', '3-card Soft 18 vs 6 falls back from Double to STAND', `got ${soft18ThreeCard.action}`);
+
+    const pair8vT = computeBlackjackAdvice({
+      playerCards: ['8', '8'],
+      dealerUpcard: 'T',
+      bjState: freshShoe,
+      rules: { s17: true, das: true, surrender: false },
+    });
+    assert(pair8vT.action === 'SPLIT', 'Pair of 8s vs 10 recommends SPLIT', `got ${pair8vT.action}`);
+
+    // 11. UI Views smoke render test (Blackjack Live, Poker Live, BJ Drills, Poker Drills)
+    const sandbox = document.createElement('div');
+    store.bjResetShoe();
+    store.bjLoadHandExample('T', ['T', '6'], ['2', '3', '4', '5', '6']);
+    renderBlackjackView(sandbox);
+    assert(sandbox.textContent.includes('STAND') && sandbox.textContent.includes('Count Deviation') && getBlackjackMathCards().cards.length === 4, 'Blackjack Live View renders Live Hit/Stand Advisor deviation & 4 math formulas');
+
+    store.pokerLoadPreset(['Th', '9h'], ['8h', '7h', '2c'], ['Qs'], 120, 60);
+    renderPokerView(sandbox, () => {});
+    assert(sandbox.textContent.includes('Combo Outs') && getPokerMathCards().cards.length === 4, 'Poker Live View renders Combo Outs & 4 math formulas');
+
+    store.update((s) => { s.game = 'blackjack'; s.mode = 'drill'; });
+    renderDrillsView(sandbox, () => {});
+    assert(sandbox.textContent.includes('Flashcard Cadence'), 'Blackjack Drills View renders cleanly');
+
+    store.update((s) => { s.game = 'poker'; s.mode = 'drill'; });
+    renderDrillsView(sandbox, () => {});
+    assert(sandbox.textContent.includes('Count the Outs'), 'Hold\'em Drills View renders cleanly');
+    cleanupDrillTimers();
+    store.update((s) => { s.game = 'blackjack'; s.mode = 'live'; s.bj.history = []; });
+
+    // Render summary
+    const passed = results.filter((r) => r.ok).length;
+    const failed = results.length - passed;
+    document.getElementById('summary').innerHTML =
+      `<strong class="${failed === 0 ? 'pass' : 'fail'}">${passed} / ${results.length} tests passed (${failed} failed)</strong>`;
+    document.getElementById('log').innerHTML = results
+      .map((r) => `<div class="${r.ok ? 'pass' : 'fail'}">${r.ok ? 'PASS' : 'FAIL'} — ${r.name}${r.detail ? ` [${r.detail}]` : ''}</div>`)
+      .join('');
+    window.__TEST_RESULTS__ = { passed, failed, total: results.length, results };
+  </script>
+</body>
+</html>
+
